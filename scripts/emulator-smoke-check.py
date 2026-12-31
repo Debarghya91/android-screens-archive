@@ -419,9 +419,59 @@ def main(argv=None):
                 )
             return "lesson %s open, %d distinct texts" % (LESSON_ID, count)
 
+
+        def visit_tab(label, markers, shot):
+            if not tap_text(out_dir, "tab-"+label, label, timeout=60):
+                raise CheckFailure("tab not found: "+label)
+            time.sleep(4); require_alive(label)
+            nodes=dump_hierarchy(os.path.join(out_dir, shot+".xml")); joined="\n".join(node_texts(nodes))
+            if not any(m in joined for m in markers):
+                raise CheckFailure(label+" markers missing: "+str(markers)+" saw "+joined[:500])
+            screenshot(out_dir, shot)
+            return label+" rendered"
+
+        step("Search screen", lambda: visit_tab("Search", ["Search"], "05-search"))
+        step("Payment Cases screen", lambda: visit_tab("Payment Cases", ["Payment Cases","Free"], "06-cases"))
+        step("My Progress screen", lambda: visit_tab("My Progress", ["My Progress","Progress","Sign in"], "07-progress"))
+        step("Home tab back", lambda: visit_tab("Home", HOME_TABS, "08-home-again"))
+
+        def login_pricing():
+            # Progress/profile surfaces expose Sign in or purchases; tap if present, otherwise record markers.
+            nodes=dump_hierarchy(os.path.join(out_dir,"login-pricing.xml")); joined="\n".join(node_texts(nodes))
+            for label in ["Sign in","My Purchases","Courses and purchases","Buy"]:
+                if label in joined and tap_text(out_dir,"login-pricing-tap",label,timeout=20):
+                    time.sleep(4); require_alive("login/pricing")
+                    nodes=dump_hierarchy(os.path.join(out_dir,"login-pricing-open.xml")); joined="\n".join(node_texts(nodes))
+                    screenshot(out_dir,"09-login-pricing")
+                    return "opened "+label+": "+joined[:300]
+            screenshot(out_dir,"09-login-pricing")
+            return "no login/pricing entry visible on this surface; markers: "+joined[:300]
+        step("login and pricing entry", login_pricing)
+
         step("open first lesson", open_lesson)
         screenshot(out_dir, "03-lesson")
         require_alive("on lesson screen")
+
+
+        def player_controls():
+            nodes=dump_hierarchy(os.path.join(out_dir,"player.xml")); joined="\n".join(node_texts(nodes))
+            actions=[]
+            for label in ["Play","Pause","Overview","Transcript","Notes"]:
+                if label in joined and tap_text(out_dir,"player-"+label,label,timeout=15):
+                    actions.append(label); time.sleep(3); require_alive("player "+label)
+                    screenshot(out_dir,"10-player-"+label.lower())
+            return "player actions: "+(", ".join(actions) or "none visible")+" markers "+joined[:300]
+        step("lesson player controls", player_controls)
+
+        def offline_back():
+            adb("shell","svc","wifi","disable",timeout=30); adb("shell","svc","data","disable",timeout=30); time.sleep(3)
+            require_alive("offline")
+            nodes=dump_hierarchy(os.path.join(out_dir,"offline.xml"))
+            if not node_texts(nodes): raise CheckFailure("no UI offline")
+            screenshot(out_dir,"11-offline")
+            adb("shell","svc","wifi","enable",timeout=30); adb("shell","svc","data","enable",timeout=30); time.sleep(3)
+            return "offline UI alive, network restored"
+        step("offline resilience", offline_back)
 
         def go_back():
             adb("shell", "input", "keyevent", "4", timeout=30, check=True)
