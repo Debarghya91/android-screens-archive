@@ -1,84 +1,314 @@
 package com.paymentstraininghub.app
 
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import com.paymentstraininghub.app.features.growth.DeepLinkRouter
-import com.paymentstraininghub.app.features.growth.TrainingHubDeepLink
-import com.paymentstraininghub.app.ui.navigation.AppNavGraph
-import com.paymentstraininghub.app.ui.theme.PfTheme
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 
 /**
- * The single Activity. It renders the navigation graph inside the
- * app theme and owns deep-link intake: a cold-start link becomes
- * the graph's start route, and a link that arrives while the app
- * is running is forwarded through [DeepLinkRouter] for the graph's
- * collectors to route.
+ * Payments Training Hub Lite 2.0.0.
  *
- * Intent data is cleared after it is consumed, so an Activity
- * recreation (for example rotation) never re-fires the same link:
- * without that, a completed password reset would yank the learner
- * back to the reset screen on rotation, because the launching
- * intent still carries the reset link.
+ * One screen, one code path: the live website itself, rendered in a
+ * WebView. That is deliberate. The owner asked for the exact look and
+ * feel of www.paymentstraininghub.com (sidebar, new logo, colours,
+ * courses, lessons, pricing), and the only way an app can match the
+ * website exactly, and stay matched after every website deploy, is to
+ * render the website. The old native screens (November design) are
+ * deleted, not hidden.
+ *
+ * Native code only does what a browser shell must: persistent cookies
+ * and storage so sign-in survives, back navigation through web
+ * history, file chooser, downloads and external links handed to the
+ * system, and a branded offline retry screen.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
 
+    private lateinit var webView: WebView
+    private lateinit var progress: ProgressBar
+    private lateinit var splash: LinearLayout
+    private lateinit var errorBox: LinearLayout
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var mainFrameFailed = false
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // FLAG_SECURE: block screenshots and screen recording of
-        // lesson content. This is the only Activity, so one flag
-        // covers the whole app. It does not block accessibility
-        // services or the system share sheet.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
+
+        val root = FrameLayout(this)
+        root.setBackgroundColor(NAVY)
+
+        webView = WebView(this)
+        webView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
-        enableEdgeToEdge()
-        val initialRoute = consumeLaunchDeepLink(intent)
-        setContent {
-            PfTheme {
-                AppNavGraph(initialRoute = initialRoute)
+        root.addView(webView)
+
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progress.max = 100
+        progress.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP
+        )
+        progress.progressDrawable.setTint(GOLD)
+        root.addView(progress)
+
+        splash = brandedBox("Loading Payments Training Hub...")
+        root.addView(splash)
+
+        errorBox = brandedBox("No connection. Check your internet and try again.")
+        val retry = Button(this)
+        retry.text = "Retry"
+        retry.setOnClickListener {
+            errorBox.visibility = View.GONE
+            splash.visibility = View.VISIBLE
+            mainFrameFailed = false
+            webView.reload()
+        }
+        errorBox.addView(retry)
+        errorBox.visibility = View.GONE
+        root.addView(errorBox)
+
+        setContentView(root)
+
+        val settings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.loadWithOverviewMode = true
+        settings.useWideViewPort = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.setSupportZoom(false)
+        settings.builtInZoomControls = false
+        settings.displayZoomControls = false
+        settings.userAgentString =
+            settings.userAgentString + " PaymentsTrainingHubAndroid/2.0.0"
+
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+        cookies.setAcceptThirdPartyCookies(webView, true)
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest
+            ): Boolean {
+                val url = request.url
+                if (isInternal(url)) return false
+                openExternal(url)
+                return true
             }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                mainFrameFailed = false
+                errorBox.visibility = View.GONE
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                splash.visibility = View.GONE
+                progress.visibility = View.GONE
+                CookieManager.getInstance().flush()
+                if (mainFrameFailed) errorBox.visibility = View.VISIBLE
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame) {
+                    mainFrameFailed = true
+                    splash.visibility = View.GONE
+                    errorBox.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST)
+                    true
+                } catch (e: Exception) {
+                    fileCallback = null
+                    false
+                }
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val host = request.origin?.host.orEmpty()
+                if (host.endsWith("paymentstraininghub.com")) {
+                    request.grant(request.resources)
+                } else {
+                    request.deny()
+                }
+            }
+        }
+
+        webView.setDownloadListener { url, _, _, _, _ ->
+            openExternal(Uri.parse(url))
+        }
+
+        val startUrl = urlFromIntent(intent) ?: HOME_URL
+        if (savedInstanceState == null) {
+            webView.loadUrl(startUrl)
+        } else {
+            webView.restoreState(savedInstanceState)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val uriString = intent.data?.toString() ?: return
-        DeepLinkRouter.receiveUri(uriString)
-        intent.data = null
+        urlFromIntent(intent)?.let { webView.loadUrl(it) }
     }
 
-    /**
-     * The start route for a cold-start deep link, or null for a
-     * plain launch. A reset link also records its token with the
-     * router before routing, because the set-new-password screen
-     * reads the token from the router (never from the intent) and
-     * clears it after one read. Content links are NOT recorded
-     * here: the start route already lands on them, and recording
-     * would route them a second time.
-     */
-    private fun consumeLaunchDeepLink(intent: Intent?): String? {
-        val uriString = intent?.data?.toString() ?: return null
-        val link = DeepLinkRouter.parse(uriString)
-        intent.data = null
-        if (link == null) return null
-        if (link is TrainingHubDeepLink.ResetPassword) {
-            DeepLinkRouter.receive(link)
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
         }
-        if (link is TrainingHubDeepLink.OAuthCallback) {
-            // The code is recorded for the sign-in screen, and the
-            // launch stays plain: the code waits in the router
-            // until the sign-in screen opens and consumes it.
-            // Routing anywhere else would strand the callback
-            // behind content navigation.
-            DeepLinkRouter.receive(link)
-            return null
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            val uris = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            fileCallback?.onReceiveValue(uris)
+            fileCallback = null
         }
-        return DeepLinkRouter.routeFor(link)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    private fun brandedBox(message: String): LinearLayout {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.setBackgroundColor(NAVY)
+        box.setPadding(dp(32), dp(32), dp(32), dp(32))
+        box.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.pth_logo)
+        logo.layoutParams = LinearLayout.LayoutParams(dp(120), dp(120))
+        box.addView(logo)
+        val text = TextView(this)
+        text.text = message
+        text.setTextColor(Color.WHITE)
+        text.textSize = 16f
+        text.gravity = Gravity.CENTER
+        text.setPadding(0, dp(20), 0, dp(20))
+        box.addView(text)
+        return box
+    }
+
+    private fun isInternal(url: Uri): Boolean {
+        if (url.scheme != "https" && url.scheme != "http") return false
+        val host = url.host?.lowercase() ?: return false
+        return INTERNAL_SUFFIXES.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun openExternal(url: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, url))
+        } catch (e: Exception) {
+            // No handler installed for this link type; stay in the app.
+        }
+    }
+
+    private fun urlFromIntent(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        return when {
+            data.scheme == "https" && isInternal(data) -> data.toString()
+            data.scheme == "com.paymentstraininghub.app" && data.host == "lesson" -> {
+                val id = data.getQueryParameter("id")
+                if (id.isNullOrBlank()) HOME_URL else "$HOME_URL/lessons/$id"
+            }
+            data.scheme == "com.paymentstraininghub.app" -> HOME_URL
+            else -> null
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val HOME_URL = "https://www.paymentstraininghub.com"
+        private const val FILE_CHOOSER_REQUEST = 1001
+        private val NAVY = Color.parseColor("#0D1C38")
+        private val GOLD = Color.parseColor("#C9A326")
+
+        // Site, auth and checkout stay inside the app so sign-in and
+        // payment return to the lesson. Everything else (LinkedIn,
+        // YouTube, mail, phone) opens in its own app or browser.
+        private val INTERNAL_SUFFIXES = listOf(
+            "paymentstraininghub.com",
+            "paymentstraininghub.in",
+            "supabase.co",
+            "cashfree.com",
+            "paypal.com",
+            "accounts.google.com"
+        )
     }
 }
