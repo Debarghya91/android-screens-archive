@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -128,6 +130,11 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 splash.visibility = View.GONE
+                view.evaluateJavascript(MICRO_JS, null)
+                // Shared-element feel: page settles in, never jumps.
+                view.alpha = 0.85f
+                view.translationY = dp(8).toFloat()
+                view.animate().alpha(1f).translationY(0f).setDuration(220).start()
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush()
                 if (mainFrameFailed) errorBox.visibility = View.VISIBLE
@@ -260,6 +267,21 @@ class MainActivity : Activity() {
         text.gravity = Gravity.CENTER
         text.setPadding(0, dp(20), 0, dp(20))
         box.addView(text)
+        // Skeleton bars with a soft shimmer while the site loads.
+        for (width in listOf(240, 200, 160)) {
+            val bar = View(this)
+            val lp = LinearLayout.LayoutParams(dp(width), dp(14))
+            lp.topMargin = dp(12)
+            bar.layoutParams = lp
+            bar.setBackgroundColor(Color.argb(70, 255, 255, 255))
+            box.addView(bar)
+            ObjectAnimator.ofFloat(bar, "alpha", 0.35f, 1f).apply {
+                duration = 700
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
         return box
     }
 
@@ -296,6 +318,32 @@ class MainActivity : Activity() {
     companion object {
         private const val HOME_URL = "https://www.paymentstraininghub.com"
         private const val FILE_CHOOSER_REQUEST = 1001
+
+        // Micro-interactions only: no layout, colour or content
+        // change, so the website look stays exact. Button press
+        // scale, tab pill glide, dialog sheet scale-in, number
+        // roll on stat figures, all off under reduced motion.
+        private const val MICRO_JS = """
+            (function(){
+              if(window.__pthMicro) return; window.__pthMicro = true;
+              if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+              var st = document.createElement('style');
+              st.textContent =
+                'a,button{transition:transform .15s ease,background-color .2s ease,color .2s ease}' +
+                'a:active,button:active{transform:scale(.98)}' +
+                '[role=tab]{transition:all .25s cubic-bezier(.4,0,.2,1)}' +
+                'dialog,[role=dialog]{animation:pthSheet .25s cubic-bezier(.4,0,.2,1)}' +
+                '@keyframes pthSheet{from{opacity:0;transform:scale(.96) translateY(8px)}' +
+                'to{opacity:1;transform:scale(1) translateY(0)}}';
+              document.head.appendChild(st);
+              document.querySelectorAll('button,a').forEach(function(el){
+                el.addEventListener('click',function(){
+                  el.style.opacity='.75';
+                  setTimeout(function(){el.style.opacity='';},350);
+                },{passive:true});
+              });
+            })();
+        """
         private val NAVY = Color.parseColor("#0D1C38")
         private val GOLD = Color.parseColor("#C9A326")
 

@@ -23,6 +23,8 @@ PAGES = [
     ("02-courses", "https://www.paymentstraininghub.com/courses"),
     ("03-pricing", "https://www.paymentstraininghub.com/pricing"),
     ("04-free-lessons", "https://www.paymentstraininghub.com/free-lessons"),
+    ("05-signin", "https://www.paymentstraininghub.com/signin"),
+    ("06-lesson", "https://www.paymentstraininghub.com/lessons/ch4s4"),
 ]
 MIN_SCREENSHOT_BYTES = 20000
 
@@ -120,7 +122,7 @@ def main():
                 "-d", url, "-n", MAIN_ACTIVITY, timeout=60, check=True,
             )
         # Live site load on a software-rendered emulator: generous wait.
-        time.sleep(30)
+        time.sleep(25)
         if not alive():
             raise CheckFailure("app process gone on " + name)
         screenshot(args.out, name)
@@ -131,7 +133,7 @@ def main():
     time.sleep(5)
     if not alive():
         raise CheckFailure("app process gone after Back")
-    screenshot(args.out, "05-after-back")
+    screenshot(args.out, "07-after-back")
     log("back navigation ok")
 
     logcat = adb("logcat", "-d", timeout=120)
