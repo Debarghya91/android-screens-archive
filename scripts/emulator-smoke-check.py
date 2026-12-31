@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emulator gate for Payments Training Hub Lite 2.0.0.
+"""Emulator gate for Payments Training Hub Lite 3.0.0.
 
 Installs the APK, launches it, and screenshots the live website
 rendered inside the app: home, courses, pricing, free lessons.
@@ -16,8 +16,8 @@ import subprocess
 import sys
 import time
 
-PACKAGE = "com.paymentstraininghub.app"
-MAIN_ACTIVITY = PACKAGE + "/.MainActivity"
+PACKAGE = "com.paymentstraininghub.lite"
+MAIN_ACTIVITY = PACKAGE + "/com.paymentstraininghub.app.MainActivity"
 PAGES = [
     ("01-home", None),
     ("02-courses", "https://www.paymentstraininghub.com/courses"),

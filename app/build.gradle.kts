@@ -10,13 +10,15 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.paymentstraininghub.app"
+        applicationId = "com.paymentstraininghub.lite"
         minSdk = 26
         targetSdk = 36
-        // 2.0.0: fresh lite build rendering the live website itself,
-        // replacing the old November native screens.
-        versionCode = 3
-        versionName = "2.0.0"
+        // 3.0.0: DISTINCT package (com.paymentstraininghub.lite) so it
+        // installs beside the old app instead of failing to replace it
+        // (same-package upgrade never landed on the owner phone, which
+        // kept opening the old native screens). Renders live website.
+        versionCode = 10
+        versionName = "3.0.0"
     }
 
     signingConfigs {

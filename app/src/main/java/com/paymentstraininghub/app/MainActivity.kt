@@ -29,7 +29,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * Payments Training Hub Lite 2.0.0.
+ * Payments Training Hub Lite 3.0.0.
  *
  * One screen, one code path: the live website itself, rendered in a
  * WebView. That is deliberate. The owner asked for the exact look and
@@ -75,7 +75,7 @@ class MainActivity : Activity() {
         progress.progressDrawable.setTint(GOLD)
         root.addView(progress)
 
-        splash = brandedBox("Loading Payments Training Hub...")
+        splash = brandedBox("Payments Training Hub Lite 3.0.0\nLoading...")
         root.addView(splash)
 
         errorBox = brandedBox("No connection. Check your internet and try again.")
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
         settings.userAgentString =
-            settings.userAgentString + " PaymentsTrainingHubAndroid/2.0.0"
+            settings.userAgentString + " PaymentsTrainingHubAndroid/3.0.0"
 
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
@@ -303,11 +303,11 @@ class MainActivity : Activity() {
         val data = intent?.data ?: return null
         return when {
             data.scheme == "https" && isInternal(data) -> data.toString()
-            data.scheme == "com.paymentstraininghub.app" && data.host == "lesson" -> {
+            data.scheme == "com.paymentstraininghub.lite" && data.host == "lesson" -> {
                 val id = data.getQueryParameter("id")
                 if (id.isNullOrBlank()) HOME_URL else "$HOME_URL/lessons/$id"
             }
-            data.scheme == "com.paymentstraininghub.app" -> HOME_URL
+            data.scheme == "com.paymentstraininghub.lite" -> HOME_URL
             else -> null
         }
     }
